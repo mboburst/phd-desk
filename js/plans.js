@@ -1,5 +1,5 @@
 // Plan logic: which day falls on which date, what is next, streaks, minutes, reminders.
-import { all, get, put, settings } from './store.js';
+import { all, get, put, settings, hasLock } from './store.js';
 import { addDays, today, weekday, daysBetween, strip, uid } from './util.js';
 
 export const active = () => all('plans').filter(p => !p.archived).sort((a, b) => a.order - b.order || a.created - b.created);
@@ -74,7 +74,7 @@ export function streak(act = activity()) {
 /* ---------- timer: survives reloads and closed tabs ---------- */
 const TK = 'phddesk.timer';
 export const timer = () => { try { return JSON.parse(localStorage.getItem(TK)); } catch { return null; } };
-export const startTimer = (kind, ref, label) => localStorage.setItem(TK, JSON.stringify({ kind, ref, label, at: Date.now() }));
+export const startTimer = (kind, ref, label) => localStorage.setItem(TK, JSON.stringify({ kind, ref, label: hasLock() ? '' : label, at: Date.now() }));
 export function stopTimer() { const t = timer(); localStorage.removeItem(TK); if (!t) return 0; const m = Math.min(240, (Date.now() - t.at) / 60000); logTime(m, t.kind, t.ref); return m; }
 
 /* ---------- reminders ---------- */

@@ -28,6 +28,7 @@ export function add(el, kids) {
 export const clear = el => { el.replaceChildren(); return el; };
 
 const ICONS = {
+  lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1ZM8 11V7a4 4 0 0 1 8 0v4',
   today: 'M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 15l2 2 4-4',
   plans: 'M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10',
   library: 'M4 4h4v16H4zM8 4h4v16H8zM13.5 5l4-1 3 15.5-4 .8z',

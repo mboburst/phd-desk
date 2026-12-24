@@ -28,6 +28,10 @@ This repository holds only the app. Your plans, notes and drafts are stored in y
 
 API keys are saved only on the device where you enter them. They are not in backups and not in sync.
 
+## Login code (optional)
+
+Turn it on under Settings. The page then asks for your code every time it opens and locks itself when you are away. Records, PDFs and API keys are stored encrypted (AES-256-GCM, with a key protected by your code through PBKDF2). The code is not stored anywhere, so a forgotten code cannot be recovered: keep a backup or use sync. Each browser has its own code. Backup files and the data in your sync repository are not encrypted by this code.
+
 ## Sync between devices (optional)
 
 1. Create a **private** repository, for example `phd-desk-data`.
@@ -50,7 +54,7 @@ Plain JavaScript modules without a framework.
 
 | File | Purpose |
 | --- | --- |
-| `js/store.js` | Storage, backup, merging |
+| `js/store.js`, `js/lock.js` | Storage, backup, merging, encryption |
 | `js/docs.js`, `js/planparse.js` | Reading Word and PDF files, finding the days of a plan |
 | `js/plans.js` | Schedule, streaks, timer, reminders |
 | `js/refs.js` | Sources, APA style, Zotero |
