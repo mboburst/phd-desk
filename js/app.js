@@ -37,4 +37,4 @@ try {
   bus.addEventListener('remote', () => { if (!busy()) route(true); }); bus.addEventListener('error', () => toast('Your browser could not save the last change. Check the free space on this device.', { bad: true }));
   autoSync();
 } catch (e) { console.error(e); add(clear(main), h('div.empty', h('h2', 'Your desk could not open'), h('p', 'This browser blocks local storage, for example in a private window. Open the site in a normal window.'), h('p.small', e.message))); }
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); // only adds offline use
