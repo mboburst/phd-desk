@@ -7,11 +7,12 @@ import todayView from './views/today.js';
 import plansView, { planPage } from './views/plans.js';
 import libraryView, { refPage, readPage } from './views/library.js';
 import writingView, { docPage } from './views/writing.js';
+import researchView from './views/research.js';
 import statsView from './views/stats.js';
 import settingsView from './views/settings.js';
 
-const NAV = [['', 'Today', 'today'], ['plans', 'Plans', 'plans'], ['library', 'Library', 'library'], ['writing', 'Writing', 'writing'], ['progress', 'Progress', 'stats'], ['settings', 'Settings', 'settings']];
-const ROUTES = { '': todayView, plans: plansView, plan: planPage, library: libraryView, ref: refPage, read: readPage, writing: writingView, doc: docPage, progress: statsView, settings: settingsView };
+const NAV = [['', 'Today', 'today'], ['plans', 'Plans', 'plans'], ['library', 'Library', 'library'], ['writing', 'Writing', 'writing'], ['research', 'Research', 'research'], ['progress', 'Progress', 'stats'], ['settings', 'Settings', 'settings']];
+const ROUTES = { '': todayView, plans: plansView, plan: planPage, library: libraryView, ref: refPage, read: readPage, writing: writingView, doc: docPage, research: researchView, progress: statsView, settings: settingsView };
 const PARENT = { plan: 'plans', ref: 'library', read: 'library', doc: 'writing' };
 const main = $('#main'), nav = $('#nav'), pill = h('div.timerpill', { hidden: true }); let leave;
 

@@ -120,7 +120,7 @@ export async function languageTool(text, spans = [], lang = settings().lang) {
   while (start < text.length) {
     let end = Math.min(text.length, start + MAX); if (end < text.length) { const nl = text.lastIndexOf('\n', end); if (nl > start + 1000) end = nl + 1; }
     const ann = []; let i = start;
-    for (const s of spans.filter(s => s.from >= start && s.to <= end)) { if (s.from > i) ann.push({ text: text.slice(i, s.from) }); ann.push({ markup: text.slice(s.from, s.to), interpretAs: '(Smith, 2020)' }); i = s.to; }
+    for (const s of spans.filter(s => s.from >= start && s.to <= end)) { if (s.from > i) ann.push({ text: text.slice(i, s.from) }); ann.push({ markup: text.slice(s.from, s.to), interpretAs: s.as || '(Smith, 2020)' }); i = s.to; }
     if (i < end) ann.push({ text: text.slice(i, end) });
     const body = new URLSearchParams({ language: lang, data: JSON.stringify({ annotation: ann }), level: 'picky' });
     const r = await fetch('https://api.languagetool.org/v2/check', { method: 'POST', body });

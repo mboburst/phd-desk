@@ -2,6 +2,7 @@
 import { get, settings } from './store.js';
 import { apaParts, citeText, sortKey, suffixes, toCsl } from './refs.js';
 import { sanitize } from './util.js';
+import { omml } from './tex.js';
 
 const x = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const run = (t, f = {}) => t ? `<w:r>${f.b || f.i || f.link ? `<w:rPr>${f.b ? '<w:b/>' : ''}${f.i ? '<w:i/>' : ''}${f.link ? '<w:color w:val="0B7285"/><w:u w:val="single"/>' : ''}</w:rPr>` : ''}${t.split('\n').map(l => `<w:t xml:space="preserve">${x(l)}</w:t>`).join('<w:br/>')}</w:r>` : '';
@@ -21,11 +22,18 @@ export function buildDocx(title, html) {
   };
   const inl = (n, f = {}) => [...n.childNodes].map(c => {
     if (c.nodeType === 3) return run(c.data, f); const t = c.tagName;
-    if (c.classList.contains('cite')) return cite(c); if (t === 'BR') return '<w:r><w:br/></w:r>';
+    if (c.classList.contains('cite')) return cite(c); if (c.classList.contains('math')) return math(c); if (t === 'BR') return '<w:r><w:br/></w:r>';
     if (t === 'IMG') return image(c);
     if (t === 'A') { rels.push(`<Relationship Id="rL${rels.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${x(c.href)}" TargetMode="External"/>`); return `<w:hyperlink r:id="rL${rels.length}">${run(c.textContent, { ...f, link: 1 })}</w:hyperlink>`; }
     return inl(c, { ...f, b: f.b || t === 'B' || t === 'STRONG', i: f.i || t === 'I' || t === 'EM' });
   }).join('');
+  let eq = 0; // a formula on its own line becomes its own paragraph: see content()
+  const math = c => {
+    const big = !!c.dataset.display, m = omml(c.dataset.tex, big); if (!m) return run(c.textContent); if (!big) return `<m:oMath>${m}</m:oMath>`;
+    const inner = c.dataset.num ? `<m:eqArr><m:eqArrPr><m:maxDist m:val="1"/></m:eqArrPr><m:e>${m}<m:r><m:rPr><m:sty m:val="p"/></m:rPr><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t>#(${++eq})</m:t></m:r></m:e></m:eqArr>` : m;
+    return `\u0000<m:oMathPara><m:oMath>${inner}</m:oMath></m:oMathPara>\u0000`;
+  };
+  const content = (inner, style, extra) => inner.includes('\u0000') ? inner.split('\u0000').map((s, i) => i ? s.replace(/^(<w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve">)\s+/, '$1') : s).map((s, i) => i % 2 || /<w:t[ >]|<w:drawing|<m:oMath>/.test(s) ? p(s, style, i > 1 ? '' : extra) : '').join('') : p(inner, style, extra);
   function image(im) {
     const m = im.src.match(/^data:image\/(png|jpeg|gif);base64,(.*)$/); if (!m) return ''; const bytes = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)), name = `image${media.length + 1}.${m[1]}`; media.push([`word/media/${name}`, bytes]);
     rels.push(`<Relationship Id="rL${rels.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}"/>`);
@@ -36,15 +44,15 @@ export function buildDocx(title, html) {
   let orderedLists = 0;
   const block = n => {
     if (n.nodeType === 3) return n.data.trim() ? p(run(n.data)) : ''; const t = n.tagName;
-    if (/^H[1-4]$/.test(t)) return p(inl(n), 'Heading' + t[1]);
-    if (t === 'UL' || t === 'OL') { const num = t === 'UL' ? 1 : ++orderedLists + 1; return [...n.children].map(li => p(inl(li), 'ListParagraph', `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr>`)).join(''); }
-    if (t === 'BLOCKQUOTE') return p(inl(n), 'Quote');
-    if (t === 'TABLE') { const rows = [...n.querySelectorAll('tr')], cols = Math.max(1, ...rows.map(r => r.children.length)); return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="BFC8CC"/>`).join('')}</w:tblBorders></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.floor(9000 / cols)}"/>`.repeat(cols)}</w:tblGrid>${rows.map(r => `<w:tr>${[...r.children].map(c => `<w:tc><w:tcPr>${c.colSpan > 1 ? `<w:gridSpan w:val="${c.colSpan}"/>` : ''}</w:tcPr>${p(inl(c))}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>${p('')}`; }
-    return p(inl(n));
+    if (/^H[1-4]$/.test(t)) return content(inl(n), 'Heading' + t[1]);
+    if (t === 'UL' || t === 'OL') { const num = t === 'UL' ? 1 : ++orderedLists + 1; return [...n.children].map(li => content(inl(li), 'ListParagraph', `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr>`)).join(''); }
+    if (t === 'BLOCKQUOTE') return content(inl(n), 'Quote');
+    if (t === 'TABLE') { const rows = [...n.querySelectorAll('tr')], cols = Math.max(1, ...rows.map(r => r.children.length)); return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="BFC8CC"/>`).join('')}</w:tblBorders></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.floor(9000 / cols)}"/>`.repeat(cols)}</w:tblGrid>${rows.map(r => `<w:tr>${[...r.children].map(c => `<w:tc><w:tcPr>${c.colSpan > 1 ? `<w:gridSpan w:val="${c.colSpan}"/>` : ''}</w:tcPr>${content(inl(c))}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>${p('')}`; }
+    return content(inl(n));
   };
   let body = p(run(title), 'Title') + [...root.childNodes].map(block).join('');
   if (cited.size) body += p(run('References'), 'Heading1') + [...cited.values()].sort((a, b) => sortKey(a).localeCompare(sortKey(b))).map(r => p(apaParts(r, sfx[r.id]).map(q => run(q.t, q)).join(''), 'Bibliography')).join('');
-  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+  const NS = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
   const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', PK = 'http://schemas.openxmlformats.org/package/2006/', OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/', MT = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
   const st = (id, name, ppr, rpr, base = 'Normal') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/>${id === 'Normal' ? '' : `<w:basedOn w:val="${base}"/>`}<w:qFormat/><w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
   const styles = `<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault></w:docDefaults>${st('Normal', 'Normal', '<w:spacing w:after="120" w:line="360" w:lineRule="auto"/>', '').replace('w:styleId', 'w:default="1" w:styleId')}${st('Title', 'Title', '<w:spacing w:after="240"/>', '<w:b/><w:sz w:val="34"/>')}${[1, 2, 3, 4].map(i => st('Heading' + i, 'heading ' + i, `<w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="${i - 1}"/>`, `<w:b/>${i > 2 ? '<w:i/>' : ''}<w:sz w:val="${[30, 27, 25, 24][i - 1]}"/>`)).join('')}${st('ListParagraph', 'List Paragraph', '<w:ind w:left="720"/>', '')}${st('Quote', 'Quote', '<w:ind w:left="720" w:right="720"/>', '')}${st('Bibliography', 'Bibliography', '<w:ind w:left="720" w:hanging="720"/>', '')}</w:styles>`;
@@ -60,7 +68,7 @@ export function buildDocx(title, html) {
 
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 8; k--;) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 const crc = b => { let c = ~0; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return ~c >>> 0; };
-function zip(files) {
+export function zip(files, type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
   const enc = new TextEncoder(), parts = [], dir = []; let off = 0;
   for (const [name, data] of files) {
     const n = enc.encode(name), d = typeof data === 'string' ? enc.encode(data) : data, h = new DataView(new ArrayBuffer(30)), c = crc(d);
@@ -70,5 +78,5 @@ function zip(files) {
   }
   const size = dir.reduce((a, b) => a + b.byteLength, 0), end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
-  return new Blob([...parts, ...dir, end], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  return new Blob([...parts, ...dir, end], { type });
 }

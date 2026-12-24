@@ -3,6 +3,7 @@ import { all, get, put, settings, restore } from '../store.js';
 import { active, status, reminders, reschedule, streak, activity, color, isDone, wordsOn } from '../plans.js';
 import { who, year, notesOf } from '../refs.js';
 import { dayView } from './day.js';
+import { datesDialog, holdBar } from './dates.js';
 
 // A short writing exercise for every day. Prompts with a source use your own library.
 const PROMPTS = [
@@ -39,13 +40,14 @@ export default function (root) {
       h('span.dots', stats.map(([p, st]) => { const x = p.days.find(k => st.sch.get(k.n) === d), fin = p.days.some(k => get('progress', `${p.id}:${k.n}`)?.at === d); return (x || fin) && h('i', { class: fin || (x && isDone(p, x.n)) ? 'full' : '', css: { '--c': color(p) }, title: `${p.title}${x ? `: Day ${x.n}, ${x.title}` : ''}` }); }))))));
 
     const main = h('div.col-main'), side = h('aside.col-side');
-    const due = stats.filter(([, st]) => st.doneToday.length || (st.next && st.date <= t)), later = stats.filter(([, st]) => !st.doneToday.length && st.next && st.date > t);
+    const due = stats.filter(([, st]) => st.doneToday.length || !st.hold && (st.next && st.date <= t)), later = stats.filter(([, st]) => !st.hold && !st.doneToday.length && st.next && st.date > t);
     for (const [p, st] of due) {
       if (st.late > 1 && !st.doneToday.length) add(main, h('div.nudge', icon('bell'), h('span', `${p.title} is ${plural(st.late, 'session')} behind. That happens. You can continue from today and the rest will follow.`), btn('Move plan to today', async () => { await reschedule(p); toast('Plan moved. The next session is today.'); redraw(); }, { cls: 'small' })));
       const d = st.doneToday[0]; add(main, dayView(p, d || st.next, { onchange: () => dispatchEvent(new Event('timer')) }));
       if (d && st.next) add(main, h('p.small.after', 'Want more? ', h('a', { href: `#/plan/${p.id}/${st.next.n}` }, `Open Day ${st.next.n}: ${st.next.title}`)));
     }
-    for (const [p, st] of later) add(main, h('div.later', { css: { '--c': color(p) } }, h('span.dot'), h('div.grow', h('strong', p.title), h('p.small', `Next: Day ${st.next.n}, ${st.next.title}, ${relDay(st.date)}`)), btn('Start today instead', async () => { await reschedule(p); redraw(); }, { cls: 'small' }), h('a.btn.small', { href: `#/plan/${p.id}/${st.next.n}` }, 'Look ahead')));
+    for (const [p, st] of stats) if (st.hold) add(main, holdBar(p, redraw));
+    for (const [p, st] of later) add(main, h('div.later', { css: { '--c': color(p) } }, h('span.dot'), h('div.grow', h('strong', p.title), h('p.small', `Next: Day ${st.next.n}, ${st.next.title}, ${relDay(st.date)}`)), btn('Start today instead', async () => { await reschedule(p); redraw(); }, { cls: 'small' }), btn('Dates and holds', async () => { if (await datesDialog(p)) redraw(); }, { cls: 'small' }), h('a.btn.small', { href: `#/plan/${p.id}/${st.next.n}` }, 'Look ahead')));
     if (!plans.length) add(main, h('div.empty', h('h2', 'No study plan yet'), h('p', 'Add a plan and its tasks and videos will appear here day by day.'), h('a.btn.primary', { href: '#/plans' }, 'Add a plan')));
 
     const w = wordsOn(get('wlog', t)), last = all('docs').sort((a, b) => b.u - a.u)[0], pr = todaysPrompt();

@@ -5,16 +5,16 @@ import { readFile, readText, toHtml } from '../docs.js';
 import { parsePlan, makePlan, videosIn } from '../planparse.js';
 import { claude } from '../check.js';
 import { dayView, mosaic } from './day.js';
+import { weekdayPicker, datesDialog, holdMany, holdBar, untilText } from './dates.js';
 
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const weekdayPicker = sel => { const box = h('div.wdpick', WD.map((n, i) => h('label', h('input', { type: 'checkbox', checked: sel.includes(i + 1), value: i + 1 }), h('span', n)))); box.value = () => [...box.querySelectorAll('input:checked')].map(x => +x.value); return box; };
 const colorPicker = v => { const box = h('div.colors', { role: 'radiogroup' }, Array.from({ length: 8 }, (_, i) => h('label', { css: { '--c': `var(--s${i + 1})` } }, h('input', { type: 'radio', name: 'color', value: i, checked: i === v }), h('span', { title: 'Colour ' + (i + 1) })))); box.value = () => +(box.querySelector('input:checked')?.value ?? v); return box; };
 
-export default function (root) {
-  const plans = active(), old = all('plans').filter(p => p.archived);
-  add(root, [h('header.page', h('h1', 'Plans'), h('div.row', btn('Build a weekly routine', routine, {}), btn('Add a plan', async () => importFiles(await pickFile('.docx,.pdf,.md,.txt')), { ico: 'plus', cls: 'primary' }))),
+export default function list(root) {
+  const redraw = () => { root.replaceChildren(); list(root); }, plans = active(), old = all('plans').filter(p => p.archived);
+  add(root, [h('header.page', h('h1', 'Plans'), h('div.row', plans.length > 0 && btn('Put on hold', async () => { if (await holdMany()) redraw(); }), btn('Build a weekly routine', routine, {}), btn('Add a plan', async () => importFiles(await pickFile('.docx,.pdf,.md,.txt')), { ico: 'plus', cls: 'primary' }))),
     dropzone(h('div.drop', icon('upload'), h('p', h('strong', 'Drop a plan here: '), 'Word, PDF or text. '), h('button.link', { type: 'button', onclick: paste }, 'Or paste text')), importFiles),
-    h('div.planlist', plans.map(p => { const st = status(p); return h('article.card.plan', { css: { '--c': color(p) } }, h('header', h('h2', h('a', { href: '#/plan/' + p.id }, p.title)), h('p.small', `${st.done} of ${st.total} days finished`, st.next && st.date ? ` · next ${relDay(st.date)}` : ' · complete', st.late > 0 && ` · ${st.late} behind`)), mosaic(p), st.next && h('p.small', `Day ${st.next.n}: ${st.next.title}`)); })),
+    h('div.planlist', plans.map(p => { const st = status(p); return h('article.card.plan', { css: { '--c': color(p) } }, h('header', h('h2', h('a', { href: '#/plan/' + p.id }, p.title)), h('p.small', `${st.done} of ${st.total} days finished`, !st.next ? ' · complete' : st.hold ? ` · ${untilText(st.hold).replace(/^On/, 'on')}` : st.date ? ` · next ${relDay(st.date)}` : '', st.late > 0 && !st.hold && ` · ${st.late} behind`)), mosaic(p), st.next && h('p.small', `Day ${st.next.n}: ${st.next.title}`), st.next && h('div.row', btn('Dates and holds', async () => { if (await datesDialog(p)) redraw(); }, { cls: 'small' }))); })),
     old.length > 0 && h('details.sec', h('summary', `Archived plans (${old.length})`), h('ul.plain', old.map(p => h('li', h('a', { href: '#/plan/' + p.id }, p.title)))))]);
 }
 
@@ -80,9 +80,9 @@ export function planPage(root, id, sub) {
   const logs = p.days.map(d => [d, prog(p, d.n)]).filter(([, x]) => x.learned || x.question), min = all('sessions').filter(s => s.ref === id).reduce((a, s) => a + s.minutes, 0);
   add(root, [h('div.crumbs', h('a', { href: '#/plans' }, icon('back'), 'Plans')),
     h('header.page', { css: { '--c': color(p) } }, h('div', h('h1', p.title), h('p.small', `${st.done} of ${st.total} days finished`, min > 0 && ` · ${mins(min)} studied`, st.next && st.end && ` · ends ${fmt(st.end, { day: 'numeric', month: 'long', year: 'numeric' })}`)),
-      h('div.row', p.fileId && h('a.btn', { href: `#/plan/${id}/doc` }, icon('book'), h('span', 'Full document')), btn('Calendar reminders', () => { saveFile(slug(p.title) + '.ics', ics(p, settings().notifyAt), 'text/calendar'); toast('Open the file with your calendar app. Each session gets a reminder.'); }, { ico: 'bell', title: 'Download a calendar file with reminders' }), btn('Change', edit, { ico: 'settings' }))),
+      h('div.row', p.fileId && h('a.btn', { href: `#/plan/${id}/doc` }, icon('book'), h('span', 'Full document')), btn('Calendar reminders', () => { saveFile(slug(p.title) + '.ics', ics(p, settings().notifyAt), 'text/calendar'); toast('Open the file with your calendar app. Each session gets a reminder.'); }, { ico: 'bell', title: 'Download a calendar file with reminders' }), st.next && btn('Dates and holds', async () => { if (await datesDialog(p)) redraw(); }, { ico: 'clock' }), btn('Change', edit, { ico: 'settings' }))),
     mosaic(p, { big: true }), h('p.legend.small', h('i.tile.done', { css: { '--c': color(p) } }), 'finished', h('i.tile.late'), 'behind', h('i.tile'), 'planned'),
-    st.late > 0 && h('div.nudge', icon('bell'), h('span', `${plural(st.late, 'session')} behind schedule.`), btn('Continue from today', async () => { await reschedule(p); redraw(); }, { cls: 'small' }))]);
+    holdBar(p, redraw), st.late > 0 && !st.hold && h('div.nudge', icon('bell'), h('span', `${plural(st.late, 'session')} behind schedule.`), btn('Continue from today', async () => { await reschedule(p); redraw(); }, { cls: 'small' }))]);
   let phase; const list = h('div.daylist');
   for (const d of p.days) {
     if (d.phase && d.phase !== phase) add(list, h('h2', phase = d.phase));
@@ -93,10 +93,10 @@ export function planPage(root, id, sub) {
   if (logs.length) add(root, h('section.sec', h('h2', 'What you learned'), h('ul.plain', logs.map(([d, x]) => h('li', h('strong', `Day ${d.n}: `), x.learned, x.question && h('p.small', 'Open question: ' + x.question))))));
 
   async function edit() {
-    const title = h('input', { value: p.title }), date = h('input', { type: 'date', value: st.date || today() }), wd = weekdayPicker(p.weekdays), col = colorPicker(p.color), mm = h('input', { type: 'number', min: 0, max: 600, value: p.minutes || 60 });
-    const r = await dialog('Change plan', close => h('form.stack', { onsubmit: e => { e.preventDefault(); close(wd.value().length ? 'save' : undefined); } }, h('label', 'Name', title), h('div.two', h('label', st.next ? `Day ${st.next.n} is on` : 'Date', date), h('label', 'Minutes per day', mm)), h('div', h('span.lab', 'Study days'), wd), h('div', h('span.lab', 'Colour'), col),
+    const title = h('input', { value: p.title }), col = colorPicker(p.color), mm = h('input', { type: 'number', min: 0, max: 600, value: p.minutes || 60 });
+    const r = await dialog('Change plan', close => h('form.stack', { onsubmit: e => { e.preventDefault(); close('save'); } }, h('label', 'Name', title), h('label', 'Minutes per day', mm), h('div', h('span.lab', 'Colour'), col),
       h('div.row', btn(p.archived ? 'Bring back' : 'Archive', () => close('arch'), {}), btn('Delete', () => close('del'), { ico: 'trash', cls: 'danger' }), h('span.grow'), h('button.btn.primary', { type: 'submit' }, 'Save'))));
-    if (r === 'save') { await reschedule({ ...p, title: title.value.trim() || p.title, color: col.value(), minutes: +mm.value }, date.value || today(), wd.value()); location.reload(); }
+    if (r === 'save') { await put('plans', { ...p, title: title.value.trim() || p.title, color: col.value(), minutes: +mm.value }); redraw(); }
     if (r === 'arch') { await put('plans', { ...p, archived: !p.archived }); location.hash = '#/plans'; }
     if (r === 'del' && await confirmBox('Delete this plan?', `"${p.title}" and its progress will be removed. This cannot be undone. Drafts you wrote for it stay.`, 'Delete plan', true)) { if (p.fileId) delFile(p.fileId); for (const x of all('progress')) if (x.id.startsWith(id + ':')) del('progress', x.id); await del('plans', id); location.hash = '#/plans'; }
   }

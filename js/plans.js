@@ -8,25 +8,38 @@ export const prog = (plan, n) => get('progress', pid(plan, n)) || { id: pid(plan
 export const isDone = (plan, n) => !!prog(plan, n).at;
 export const color = plan => `var(--s${(plan.color || 0) % 8 + 1})`;
 
-const nextAllowed = (plan, d) => { const w = plan.weekdays?.length ? plan.weekdays : [1, 2, 3, 4, 5, 6, 7]; while (!w.includes(weekday(d))) d = addDays(d, 1); return d; };
+const covers = (x, d) => x.from <= d && (!x.to || x.to >= d);
+/** The hold a plan is in on a date, if any. A hold without a last day runs until the plan is resumed. */
+export const onHold = (plan, d = today()) => (plan.holds || []).find(x => covers(x, d));
+/** First study day on or after a date, or null when an open hold is in the way. */
+function nextAllowed(plan, d, exact) {
+  const w = plan.weekdays?.length ? plan.weekdays : [1, 2, 3, 4, 5, 6, 7];
+  for (;;) { const x = onHold(plan, d); if (x) { if (!x.to) return null; d = addDays(x.to, 1); exact = false; } else if (exact || w.includes(weekday(d))) return d; else d = addDays(d, 1); }
+}
 
 /** Map of day number -> planned date, starting from the anchor. Finished days before it have no planned date. */
 export function schedule(plan) {
-  const m = new Map(); let d = plan.anchor.date;
-  for (const x of plan.days) { if (x.n < plan.anchor.day) continue; d = nextAllowed(plan, d); m.set(x.n, d); d = addDays(d, 1); }
+  const m = new Map(); let d = plan.anchor.date, first = !!plan.anchor.exact;
+  for (const x of plan.days) { if (x.n < plan.anchor.day) continue; d = nextAllowed(plan, d, first); if (!d) break; first = false; m.set(x.n, d); d = addDays(d, 1); }
   return m;
 }
 export function status(plan) {
   const sch = schedule(plan), t = today(), next = plan.days.find(d => !isDone(plan, d.n)), done = plan.days.filter(d => isDone(plan, d.n)).length;
   const late = plan.days.filter(d => !isDone(plan, d.n) && sch.get(d.n) && sch.get(d.n) < t).length;
   const doneToday = plan.days.filter(d => prog(plan, d.n).at === t);
-  const end = [...sch.values()].at(-1);
-  return { sch, next, done, total: plan.days.length, late, doneToday, date: next && sch.get(next.n), end, pct: plan.days.length ? done / plan.days.length : 0 };
+  const end = sch.get(plan.days.at(-1)?.n), hold = next && onHold(plan, t);
+  return { sch, next, done, total: plan.days.length, late, doneToday, hold, date: next && sch.get(next.n), end, pct: plan.days.length ? done / plan.days.length : 0 };
 }
 /** Puts the next unfinished day on the given date and lets the rest follow. */
 export function reschedule(plan, date = today(), weekdays = plan.weekdays) {
   const next = plan.days.find(d => !isDone(plan, d.n)) || plan.days.at(-1);
-  return put('plans', { ...plan, weekdays, anchor: { day: next.n, date } });
+  return put('plans', { ...plan, weekdays, anchor: { day: next.n, date, exact: true } });
+}
+/** Ends the current hold: the later days follow from today. */
+export function resume(plan, t = today()) {
+  const holds = (plan.holds || []).flatMap(x => !covers(x, t) ? [x] : x.from < t ? [{ ...x, to: addDays(t, -1) }] : []);
+  const p = { ...plan, holds }, st = status(p); if (st.next && st.date < t) p.anchor = { day: st.next.n, date: t };
+  return put('plans', p);
 }
 export function tick(plan, n, itemId, on) {
   const p = structuredClone(prog(plan, n)); p.items ||= {};
@@ -81,10 +94,11 @@ export function stopTimer() { const t = timer(); localStorage.removeItem(TK); if
 export function reminders() {
   const out = [], s = settings(), t = today();
   for (const p of active()) {
-    const st = status(p); if (!st.next || st.doneToday.length) continue;
+    const st = status(p); if (!st.next || st.doneToday.length || st.hold) continue;
     if (st.late) out.push({ kind: 'late', plan: p, text: `${p.title}: ${st.late === 1 ? '1 session is' : st.late + ' sessions are'} behind schedule.` });
     else if (st.date === t) out.push({ kind: 'due', plan: p, text: `${p.title}: Day ${st.next.n} is planned for today.` });
   }
+  for (const m of all('work')) if (m.kind === 'mile' && !m.done && m.date) { const n = daysBetween(t, m.date); if (n <= 14) out.push({ kind: 'mile', text: `${m.title}: ${n === 0 ? 'today' : n > 0 ? `in ${n} day${n === 1 ? '' : 's'}` : `${-n} day${n === -1 ? '' : 's'} late`}.` }); }
   const w = wordsOn(get('wlog', t)); if (s.wordGoal && w < s.wordGoal) out.push({ kind: 'write', text: `${s.wordGoal - w} words left of today's writing goal.` });
   return out;
 }

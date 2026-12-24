@@ -4,7 +4,7 @@
 import { today, uid } from './util.js';
 import * as L from './lock.js';
 
-export const COLS = ['plans', 'progress', 'sessions', 'refs', 'notes', 'docs', 'corrections', 'checks', 'wlog', 'settings'];
+export const COLS = ['plans', 'progress', 'sessions', 'refs', 'notes', 'docs', 'corrections', 'checks', 'wlog', 'settings', 'work'];
 const mem = Object.fromEntries(COLS.map(c => [c, new Map()]));
 export const bus = new EventTarget();
 const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));

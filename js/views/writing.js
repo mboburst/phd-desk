@@ -4,6 +4,8 @@ import { who, year, apaParts, notesOf, KINDS, search, citeText, suffixes, sortKe
 import { localCheck, languageTool, coach, coachForChat, dedupe, CATS, PHRASES, MODELS } from '../check.js';
 import { readFile, toHtml } from '../docs.js';
 import { buildDocx } from '../docxout.js';
+import { buildLatex, latexZip } from '../latex.js';
+import { loadTex, paintMath, mathSpan, splitTex, isMoney, texError, draw } from '../tex.js';
 import { openPrompt } from './today.js';
 import { timerBtn } from './day.js';
 
@@ -51,7 +53,7 @@ export function docPage(root, id) {
       for (const c of n.childNodes) {
         if (c.nodeType === 3) { segs.push({ n: c, i: text.length }); text += c.data.replace(/\n/g, ' '); }
         else if (c.nodeType === 1) {
-          if (c.classList.contains('cite')) { spans.push({ from: text.length, to: text.length + c.textContent.length, el: c }); text += c.textContent; continue; }
+          if (c.matches('.cite,.math')) { spans.push({ from: text.length, to: text.length + c.textContent.length, el: c, as: c.matches('.math') ? 'X' : '' }); text += c.textContent; continue; }
           if (c.tagName === 'BR') { text += ' '; continue; }
           const b = blocks.includes(c.tagName); if (b && text && !text.endsWith('\n')) text += '\n'; if (/^H\d|T[DH]$/.test(c.tagName)) heads.add(text.length); walk(c); if (b && !text.endsWith('\n')) text += '\n';
         }
@@ -60,6 +62,7 @@ export function docPage(root, id) {
     const at = (p, end) => { for (let k = segs.length - 1; k >= 0; k--) { const s = segs[k]; if (s.i < p || (!end && s.i === p)) return [s.n, Math.min(p - s.i, s.n.length)]; } return segs[0] ? [segs[0].n, 0] : [ed, 0]; };
     return { text, spans, heads, range: (a, b) => { const r = document.createRange(); r.setStart(...at(a)); r.setEnd(...at(b, true)); return r; } };
   }
+  const count1 = m => words(m.spans.reduceRight((t, s) => s.as ? t.slice(0, s.from) + ' ' + t.slice(s.to) : t, m.text)); // formulas are not words
   const key = x => `${x.rule}|${x.quote}`;
   const locate = (list, m) => list.map(x => ({ ...x, quote: m.text.slice(x.from, x.to), range: m.range(x.from, x.to) })).filter(x => !ignored.has(key(x)));
   const local = () => { const m = map(); issues = settings().liveCheck ? locate(localCheck(m.text, { headings: m.heads, lang: settings().lang }).filter(x => !m.spans.some(s => x.from < s.to && x.to > s.from && x.rule !== 'long' && x.cat !== 'structure')), m) : []; paint(); };
@@ -97,11 +100,13 @@ export function docPage(root, id) {
   }
   const paraAt = node => { let n = node?.nodeType === 3 ? node.parentElement : node; return n && ed.contains(n) ? n.closest('p,li,td,blockquote,h1,h2,h3,h4') : null; };
   const keepText = () => paraAt(caret?.startContainer)?.textContent || '';
+  /** Chrome moves non-editable and block pieces out of their paragraph, so they get those marks afterwards. */
+  const insertSpan = (html, before = '') => { document.execCommand('insertHTML', false, `${before}\u200b${html.replace(/ contenteditable="false"/g, '').replace(/ data-display=/g, ' data-block=')}\u200b`); for (const s of ed.querySelectorAll('.cite,.math')) { s.contentEditable = 'false'; if (s.dataset.block) { s.dataset.display = '1'; delete s.dataset.block; } } };
   async function insertCite(chosen) {
     keepCaret(); const ids = chosen || await pickRefs(); restoreCaret(); if (!ids?.length) return;
     const c = h('span.cite', { data: { refs: ids.join(' ') } }, citeText(ids.map(i => get('refs', i)).filter(Boolean)));
     const r = getSelection().getRangeAt(0), before = r.startContainer.nodeType === 3 ? r.startContainer.data[r.startOffset - 1] : ' ';
-    document.execCommand('insertHTML', false, `${before && !/[\s(\u00a0]/.test(before) ? ' ' : ''}<span class="cite" contenteditable="false" data-refs="${ids.join(' ')}">${c.innerHTML}</span>\u200b`); refresh(); changed();
+    insertSpan(`<span class="cite" contenteditable="false" data-refs="${ids.join(' ')}">${c.innerHTML}</span>`, before && !/[\s(\u00a0]/.test(before) ? ' ' : ''); refresh(); changed();
   }
   ed.addEventListener('click', async e => {
     const c = e.target.closest('.cite'); if (!c) return; const ids = (c.dataset.refs || '').split(' '), loc = h('input', { value: c.dataset.loc || '', placeholder: 'p. 99' }), mode = h('select', [['', '(Author, 2020)'], ['n', 'Author (2020)'], ['y', '(2020), year only']].map(([v, l]) => h('option', { value: v, selected: (c.dataset.mode || '') === v }, l)));
@@ -110,20 +115,56 @@ export function docPage(root, id) {
     if (r === 'ok') { mode.value ? c.dataset.mode = mode.value : delete c.dataset.mode; loc.value.trim() ? c.dataset.loc = loc.value.trim() : delete c.dataset.loc; } if (r) { refresh(); changed(); }
   });
 
+  /* formulas */
+  const TPL = [['a/b', '\\frac{a}{b}'], ['xᵢⱼ', 'x_{ij}'], ['x²', 'x^{2}'], ['∑', '\\sum_{i=1}^{n} '], ['β', '\\beta '], ['ε', '\\varepsilon '], ['ln', '\\ln '], ['( )', '\\left( \\right)'], ['Trade share', 's_{ij} = \\frac{X_{ij}}{\\sum_{j} X_{ij}}'], ['Balassa RCA', '\\mathrm{RCA}_{ij} = \\frac{X_{ij} / \\sum_{j} X_{ij}}{\\sum_{i} X_{ij} / \\sum_{i} \\sum_{j} X_{ij}}'], ['Gravity (PPML)', 'X_{ijt} = \\exp\\left( \\beta\\, \\mathrm{RTA}_{ijt} + \\pi_{it} + \\chi_{jt} + \\mu_{ij} \\right) \\times \\varepsilon_{ijt}']];
+  async function formula(old) {
+    keepCaret(); try { await loadTex(); } catch (e) { toast(e.message, { bad: true }); return; }
+    const code = h('textarea.code', { rows: 3, spellcheck: false, value: old?.dataset.tex || '', placeholder: 'X_{ij} = \\beta_0 + \\beta_1 \\ln Y_i', 'aria-label': 'LaTeX code' }), view = h('div.texview'), msg = h('p.small.texmsg', { role: 'status' }), own = h('input', { type: 'checkbox', checked: !!old?.dataset.display }), num = h('input', { type: 'checkbox', checked: !!old?.dataset.num });
+    const show = () => { const t = code.value.trim(), bad = t && texError(t); msg.textContent = bad ? 'LaTeX does not understand this yet: ' + bad : ''; view.classList.toggle('stale', !!bad); num.disabled = !own.checked; if (!bad) draw(view, t || '\\;', own.checked); };
+    const r = await dialog(old ? 'Change the formula' : 'Insert a formula', close => { const ok = () => { if (!code.value.trim()) { toast('Write a formula first.'); return; } if (texError(code.value.trim())) { toast('Fix the LaTeX code first.', { bad: true }); return; } close('ok'); };
+      code.addEventListener('input', show); own.addEventListener('change', show); code.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ok(); } }); setTimeout(() => { show(); code.focus(); });
+      return [code, msg, view, h('div.chips', TPL.map(([l, t]) => h('button.chip', { type: 'button', title: t, onclick: () => { if (t.includes(' = ')) code.value = t; else code.setRangeText(t, code.selectionStart, code.selectionEnd, 'end'); code.focus(); show(); } }, l))), h('div.row.wrap', h('label.check', own, ' On its own line'), h('label.check', num, ' With a number')), h('div.row', old && btn('Remove', () => close('del')), h('span.small.grow', 'Shortcut: type $x_i$ directly in your text.'), btn(old ? 'Save' : 'Insert', ok, { cls: 'primary' }))]; }, { wide: true });
+    if (!r) { restoreCaret(); return; } if (r === 'del') { old.remove(); changed(); return; }
+    const s = mathSpan(code.value, own.checked, num.checked); if (old) { old.replaceWith(s); changed(); return; }
+    restoreCaret(); insertSpan(s.outerHTML); changed();
+  }
+  ed.addEventListener('click', e => { const m = e.target.closest('.math'); if (m) formula(m); });
+  /** Typing the closing $ turns the code into a formula. Amounts such as $5 stay text. */
+  function dollar(e) {
+    const s = getSelection(), n = s.anchorNode; if (e.inputType !== 'insertText' || e.data !== '$' || n?.nodeType !== 3 || !s.isCollapsed) return;
+    const t = n.data.slice(0, s.anchorOffset), big = t.match(/\$\$([^$]+)\$$/), one = !/\$\$[^$]*$/.test(t) && t.match(/(?<!\\)\$([^$]+)$/), m = big || one; if (!m || !m[1].trim() || (one && !big && isMoney(m[1].replace(/\u200b/g, '')))) return;
+    e.preventDefault(); const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, s.anchorOffset); s.removeAllRanges(); s.addRange(r); insertSpan(mathSpan(m[1], !!big).outerHTML); changed();
+  }
+  /** Text with formulas that arrives in one piece: pasted, dictated or from a phone keyboard. */
+  const putTex = t => { const parts = splitTex(t); if (!parts.some(x => x.tex)) return false; const box = h('div'); for (const x of parts) box.append(x.tex ? mathSpan(x.tex, x.display) : x.t); insertSpan(box.innerHTML.replace(/\r?\n/g, '<br>')); return true; };
+  ed.addEventListener('beforeinput', dollar);
+  ed.addEventListener('beforeinput', e => { if (e.inputType === 'insertText' && e.data?.length > 1 && e.data.includes('$') && splitTex(e.data).some(x => x.tex)) { e.preventDefault(); putTex(e.data); refresh(); changed(); } });
+  function latex() {
+    save(); const p = buildLatex(title.value, ed.innerHTML.replace(/\u200b/g, '')), name = slug(title.value);
+    dialog('LaTeX version of this draft', close => [h('p', 'Your headings, tables, formulas and Zotero citations are written as LaTeX. To get a finished PDF, open ', h('a', { href: 'https://www.overleaf.com/project', target: '_blank', rel: 'noopener' }, 'Overleaf'), ', choose New Project, then Upload Project, and pick the downloaded file.'),
+      (p.odd.length > 0 || p.lost > 0) && h('p.small', [p.odd.length > 0 && `Check these characters, LaTeX may not know them: ${p.odd.slice(0, 20).join(' ')}. `, p.lost > 0 && `${plural(p.lost, 'picture')} could not be included.`]),
+      h('textarea.code', { rows: 14, readOnly: true, value: p.tex, spellcheck: false, 'aria-label': 'LaTeX code' }), h('div.row.end', btn('Copy the code', () => { navigator.clipboard.writeText(p.tex); toast('Copied.'); }), btn('Download for Overleaf', () => { saveFile(name + '-latex.zip', latexZip(p)); close(); }, { ico: 'download', cls: 'primary' }))], { wide: true });
+  }
+  async function word() {
+    save(); let plain = false; if (ed.querySelector('.math')) await loadTex().catch(() => { plain = true; });
+    saveFile(slug(title.value) + '.docx', buildDocx(title.value, ed.innerHTML.replace(/\u200b/g, ''))); toast(plain ? 'Saved as Word. Without internet the formulas stayed as LaTeX code.' : 'Saved as Word. In Word, click Zotero, then Refresh, to manage the citations.');
+  }
+
   /* saving and word log */
-  const w0 = words(map().text); let dead = false;
+  const w0 = count1(map()); let dead = false;
   function save() {
     const html = ed.innerHTML.replace(/\u200b/g, ''); if (html === doc.html && title.value === doc.title && ignored.size === (doc.ignored || []).length) { saved.textContent = 'Saved'; return; }
     doc = { ...doc, title: title.value.trim() || 'Untitled draft', html, ignored: [...ignored] }; put('docs', doc); saved.textContent = 'Saved';
-    const n = words(map().text), log = get('wlog', today()) || { id: today(), docs: {} }, d = log.docs[id] || { s: w0, e: w0 }; if (d.e !== n) put('wlog', { ...log, docs: { ...log.docs, [id]: { s: d.s, e: n } } });
+    const n = count1(map()), log = get('wlog', today()) || { id: today(), docs: {} }, d = log.docs[id] || { s: w0, e: w0 }; if (d.e !== n) put('wlog', { ...log, docs: { ...log.docs, [id]: { s: d.s, e: n } } });
   }
   const saveSoon = debounce(save, 700), checkSoon = debounce(() => !dead && local(), 1100), sourcesSoon = debounce(() => !dead && tab === 'src' && drawPanel(), 900);
-  const counter = () => { const n = words(map().text), d = get('wlog', today())?.docs?.[id]; count.textContent = `${plural(n, 'word')}, ${Math.max(0, n - (d?.s ?? w0))} new today`; };
-  function changed() { saved.textContent = 'Saving…'; saveSoon(); checkSoon(); counter(); sourcesSoon(); }
+  const counter = () => { const n = count1(map()), d = get('wlog', today())?.docs?.[id]; count.textContent = `${plural(n, 'word')}, ${Math.max(0, n - (d?.s ?? w0))} new today`; };
+  function changed() { saved.textContent = 'Saving…'; saveSoon(); checkSoon(); counter(); sourcesSoon(); paintAll(); }
+  const paintAll = () => paintMath(ed).catch(e => { if (!offline) toast(e.message, { bad: true }); offline = true; }); let offline;
   ed.addEventListener('input', changed);
   ed.addEventListener('beforeinput', e => { if (e.inputType === 'insertText' && e.data === '@') { const s = getSelection(), b = s.anchorNode?.nodeType === 3 ? s.anchorNode.data[s.anchorOffset - 1] : ' '; if (!b || /[\s(\u00a0\u200b]/.test(b)) { e.preventDefault(); insertCite(); } } });
   ed.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 's') { e.preventDefault(); saveSoon.flush(); save(); } });
-  ed.addEventListener('paste', e => { e.preventDefault(); const html = e.clipboardData.getData('text/html'), t = e.clipboardData.getData('text/plain'); if (html) document.execCommand('insertHTML', false, sanitize(html).innerHTML); else document.execCommand('insertText', false, t); refresh(); });
+  ed.addEventListener('paste', e => { e.preventDefault(); const html = e.clipboardData.getData('text/html'), t = e.clipboardData.getData('text/plain'); if (html) insertSpan(sanitize(html).innerHTML); else if (!putTex(t)) document.execCommand('insertText', false, t); refresh(); changed(); });
   ed.addEventListener('drop', e => e.preventDefault()); const onsel = () => { const s = getSelection(); if (s.rangeCount && ed.contains(s.anchorNode)) { keepCaret(); sourcesSoon(); } }; document.addEventListener('selectionchange', onsel);
 
   /* suggestions */
@@ -181,8 +222,8 @@ export function docPage(root, id) {
   const tool = (l, cmd, arg, t) => h('button.tool', { type: 'button', title: t, 'aria-label': t, onmousedown: e => e.preventDefault(), onclick: () => { ed.focus(); document.execCommand(cmd, false, arg); changed(); } }, l);
   const dt = () => { clear(tbtn); add(tbtn, timerBtn('write', id, 'Writing: ' + doc.title, dt)); }; dt();
   const page = h('div.paper', doc.prompt && h('div.prompt', h('p.eyebrow', doc.kind === 'practice' ? "Today's paragraph" : 'Task'), h('p', doc.prompt)), title, ed, bib);
-  add(root, [h('div.crumbs', h('a', { href: doc.planId && get('plans', doc.planId) ? `#/plan/${doc.planId}/${doc.day}` : '#/writing' }, icon('back'), doc.planId ? 'Back to the plan' : 'Writing'), h('span.grow'), count, saved, tbtn, btn('Word', () => { save(); saveFile(slug(title.value) + '.docx', buildDocx(title.value, ed.innerHTML.replace(/\u200b/g, ''))); toast('Saved as Word. In Word, click Zotero, then Refresh, to manage the citations.'); }, { ico: 'download', cls: 'small', title: 'Download as Word with Zotero citations' }), btn('', async () => { if (await confirmBox('Delete this draft?', `"${doc.title}" will be removed. This cannot be undone.`, 'Delete draft', true)) { dead = true; await del('docs', id); location.hash = '#/writing'; } }, { ico: 'trash', cls: 'small', title: 'Delete draft', 'aria-label': 'Delete draft' })),
-    h('div.writecols', h('div.edit', h('div.tools', { role: 'toolbar', 'aria-label': 'Formatting' }, tool('H1', 'formatBlock', 'H1', 'Section heading'), tool('H2', 'formatBlock', 'H2', 'Subsection heading'), tool('Text', 'formatBlock', 'P', 'Normal text'), tool(h('b', 'B'), 'bold', null, 'Bold'), tool(h('i', 'I'), 'italic', null, 'Italic'), tool('• List', 'insertUnorderedList', null, 'Bulleted list'), tool('1. List', 'insertOrderedList', null, 'Numbered list'), tool('Undo', 'undo', null, 'Undo'), h('button.tool.cite-btn', { type: 'button', onmousedown: e => e.preventDefault(), onclick: () => insertCite() }, '@ Cite')), page), panel)]);
-  refresh(); counter(); drawPanel(); local(); fit(); if (!doc.html) setTimeout(() => ed.focus());
+  add(root, [h('div.crumbs', h('a', { href: doc.planId && get('plans', doc.planId) ? `#/plan/${doc.planId}/${doc.day}` : '#/writing' }, icon('back'), doc.planId ? 'Back to the plan' : 'Writing'), h('span.grow'), count, saved, tbtn, btn('Word', word, { ico: 'download', cls: 'small', title: 'Download as Word with Zotero citations' }), btn('LaTeX', latex, { ico: 'download', cls: 'small', title: 'Show or download as LaTeX, for example for Overleaf' }), btn('', async () => { if (await confirmBox('Delete this draft?', `"${doc.title}" will be removed. This cannot be undone.`, 'Delete draft', true)) { dead = true; await del('docs', id); location.hash = '#/writing'; } }, { ico: 'trash', cls: 'small', title: 'Delete draft', 'aria-label': 'Delete draft' })),
+    h('div.writecols', h('div.edit', h('div.tools', { role: 'toolbar', 'aria-label': 'Formatting' }, tool('H1', 'formatBlock', 'H1', 'Section heading'), tool('H2', 'formatBlock', 'H2', 'Subsection heading'), tool('Text', 'formatBlock', 'P', 'Normal text'), tool(h('b', 'B'), 'bold', null, 'Bold'), tool(h('i', 'I'), 'italic', null, 'Italic'), tool('• List', 'insertUnorderedList', null, 'Bulleted list'), tool('1. List', 'insertOrderedList', null, 'Numbered list'), tool('Undo', 'undo', null, 'Undo'), h('button.tool.cite-btn', { type: 'button', onmousedown: e => e.preventDefault(), onclick: () => insertCite() }, '@ Cite'), h('button.tool', { type: 'button', title: 'Insert a formula in LaTeX', onmousedown: e => e.preventDefault(), onclick: () => formula() }, '∑ Formula')), page), panel)]);
+  refresh(); counter(); drawPanel(); local(); fit(); paintAll(); if (!doc.html) setTimeout(() => ed.focus());
   return () => { saveSoon.flush(); if (!dead) { save(); if (doc.html && words(map().text) > 30) log(); } dead = true; root.classList.remove('full'); document.removeEventListener('selectionchange', onsel); if (window.CSS?.highlights) for (const c of Object.keys(CATS)) CSS.highlights.delete('hl-' + c); };
 }

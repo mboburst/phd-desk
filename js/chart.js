@@ -1,0 +1,22 @@
+// Chart parts shared by the Progress and Research pages.
+import { h, toast } from './util.js';
+const NS = 'http://www.w3.org/2000/svg';
+export const s = (t, a, ...k) => { const e = document.createElementNS(NS, t); for (const [x, v] of Object.entries(a || {})) if (v != null) e.setAttribute(x, v); e.append(...k); return e; };
+let tip; export const hideTip = () => { if (tip) tip.hidden = true; };
+const showTip = (e, text) => { tip ||= document.body.appendChild(h('div.tip')); tip.textContent = text; tip.hidden = false; const b = e.target.getBoundingClientRect(); tip.style.left = Math.min(innerWidth - 190, Math.max(8, b.left + b.width / 2 - 90)) + 'px'; tip.style.top = (b.top > 60 ? b.top - tip.offsetHeight - 6 : b.bottom + 6) + 'px'; };
+export const hover = (el, text) => { el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', text); for (const ev of ['pointerenter', 'focus']) el.addEventListener(ev, e => showTip(e, text)); for (const ev of ['pointerleave', 'blur']) el.addEventListener(ev, hideTip); return el; };
+export const table = (head, rows, open) => h('details.tbl', { open }, h('summary', 'Show as table'), h('div.scroll', h('table', h('thead', h('tr', head.map(x => h('th', x)))), h('tbody', rows.map(r => h('tr', r.map(x => h('td', String(x ?? '')))))))));
+export const short = v => { const a = Math.abs(v), f = (x, u) => (+x.toFixed(Math.abs(x) >= 100 ? 0 : 1)).toLocaleString('en-GB') + u; return a >= 1e12 ? f(v / 1e12, ' tn') : a >= 1e9 ? f(v / 1e9, ' bn') : a >= 1e6 ? f(v / 1e6, ' m') : a >= 1e4 ? f(v / 1e3, 'k') : (+v.toFixed(a >= 100 ? 0 : a >= 1 ? 1 : 3)).toLocaleString('en-GB'); };
+export const copy = (text, msg = 'Copied. Paste it into Excel.') => navigator.clipboard.writeText(text).then(() => toast(msg), () => toast('The browser did not allow copying.', { bad: true }));
+
+/** Lines over years. series: [{name, slot 1-8, pts: {year: value}}] */
+export function lines(series, { unit = '', W = 640 } = {}) {
+  const xs = [...new Set(series.flatMap(l => Object.keys(l.pts).map(Number)))].sort((a, b) => a - b), vs = series.flatMap(l => Object.values(l.pts)), H = 250, L = 58, R = 12, T = 12, B = 26;
+  let lo = Math.min(0, ...vs), hi = Math.max(0, ...vs); if (hi === lo) hi = lo + 1; const raw = (hi - lo) / 4, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= raw); lo = Math.floor(lo / step + 1e-9) * step; hi = Math.ceil(hi / step - 1e-9) * step;
+  const x = v => xs.length < 2 ? (L + W - R) / 2 : L + (v - xs[0]) / (xs.at(-1) - xs[0]) * (W - L - R), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), g = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'group' });
+  for (let v = lo; v <= hi + step / 2; v += step) g.append(s('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: Math.abs(v) < step / 1e6 ? 'axis' : 'grid' }), s('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, short(Math.abs(v) < step / 1e6 ? 0 : v)));
+  const every = Math.ceil(xs.length / (W < 480 ? 5 : 9)); xs.forEach((v, i) => { if ((xs.length - 1 - i) % every === 0) g.append(s('text', { x: x(v), y: H - 6, 'text-anchor': 'middle' }, String(v))); });
+  for (const l of series) { let d = '', pen = false; for (const v of xs) { if (l.pts[v] == null) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${x(v).toFixed(1)},${y(l.pts[v]).toFixed(1)}`; pen = true; } g.append(s('path', { d, class: 'ln l' + l.slot })); xs.forEach((v, i) => { if (l.pts[v] != null && l.pts[xs[i - 1]] == null && l.pts[xs[i + 1]] == null) g.append(s('circle', { cx: x(v), cy: y(l.pts[v]), r: 3, class: 'pt l' + l.slot })); }); const e = xs.filter(v => l.pts[v] != null).at(-1); if (e != null) g.append(s('circle', { cx: x(e), cy: y(l.pts[e]), r: 4, class: 'pt l' + l.slot })); }
+  const w = xs.length > 1 ? (W - L - R) / (xs.length - 1) : W; for (const v of xs) { const c = s('g', { class: 'xh' }, s('line', { x1: x(v), x2: x(v), y1: T, y2: H - B, class: 'cross' })); for (const l of series) if (l.pts[v] != null) c.append(s('circle', { cx: x(v), cy: y(l.pts[v]), r: 4, class: 'pt l' + l.slot })); c.append(hover(s('rect', { x: x(v) - w / 2, y: T, width: w, height: H - T - B, class: 'hit' }), [v, ...series.map(l => `${l.name}: ${l.pts[v] == null ? 'no data' : short(l.pts[v]) + unit}`)].join('\n'))); g.append(c); }
+  return h('div.figure', series.length > 1 && h('p.keys', series.map(l => h('span', h('i', { class: 'l' + l.slot }), l.name))), g);
+}

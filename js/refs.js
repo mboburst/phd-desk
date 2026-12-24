@@ -168,4 +168,4 @@ export function related(text, exclude = new Set(), limit = 6) {
     .filter(x => x.hit.length >= 2).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 export const search = (q, list = all('refs')) => { const t = q.toLowerCase().split(/\s+/).filter(Boolean); return !t.length ? list : list.filter(r => { const s = `${(r.creators || []).map(c => `${c.f || ''} ${last(c)}`).join(' ')} ${r.year} ${r.title} ${r.venue} ${(r.tags || []).join(' ')}`.toLowerCase(); return t.every(w => s.includes(w)); }); };
-export const wordCount = html => { const el = sanitize(html || ''); for (const b of el.querySelectorAll('p,li,td,h1,h2,h3,h4')) b.append(' '); return words(el.textContent); };
+export const wordCount = html => { const el = sanitize(html || ''); for (const m of el.querySelectorAll('.math')) m.remove(); for (const b of el.querySelectorAll('p,li,td,h1,h2,h3,h4')) b.append(' '); return words(el.textContent); };

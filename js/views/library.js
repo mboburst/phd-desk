@@ -2,6 +2,7 @@ import { h, add, btn, icon, dialog, confirmBox, toast, pickFile, dropzone, plura
 import { all, get, put, del, putFile, getFile, delFile, secrets } from '../store.js';
 import { who, year, apaParts, apaText, notesOf, usesOf, KINDS, STATUS, LIT, search, pullZotero, pushNote, byDoi, upsertRefs, fromCsl } from '../refs.js';
 import { openPdf } from '../docs.js';
+import { getPaper } from '../access.js';
 import { timerBtn } from './day.js';
 
 const F = { q: '', col: '', status: '', tab: 'sources', sort: 'added', limit: 60 };
@@ -77,6 +78,7 @@ export function refPage(root, id) {
     h('div.row.wrap', h('select', { 'aria-label': 'Reading status', onchange: e => save({ status: e.target.value }) }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: k === r.status }, v))),
       btn(r.prio ? 'On reading list' : 'Read next', async e => { const p = !get('refs', id).prio; await save({ prio: p }); e.target.closest('button').lastChild.textContent = p ? 'On reading list' : 'Read next'; }, { ico: 'book' }),
       r.fileId ? h('a.btn.primary', { href: '#/read/' + id }, icon('book'), h('span', 'Read the PDF')) : btn('Attach the PDF', async () => attach(await pickFile('.pdf')), { ico: 'upload', cls: 'primary' }),
+      !r.fileId && btn('Get the paper', () => getPaper(r)),
       link && h('a.btn', { href: link, target: '_blank', rel: 'noopener' }, icon('link'), h('span', 'Publisher page')), r.zk && h('a.btn', { href: `zotero://select/library/items/${r.zk}` }, 'Show in Zotero'), pdf && h('a.btn', { href: `zotero://open-pdf/library/items/${pdf.k}` }, 'Open PDF in Zotero'),
       btn('Copy APA reference', () => navigator.clipboard.writeText(apaText(r)).then(() => toast('Reference copied.')), {}), !r.zk && btn('Delete', async () => { if (await confirmBox('Delete this source?', 'Its notes will be deleted too. This cannot be undone.', 'Delete', true)) { for (const n of notesOf(id)) await del('notes', n.id); if (r.fileId) delFile(r.fileId); await del('refs', id); location.hash = '#/library'; } }, { ico: 'trash' })),
     h('div.cols', dropzone(h('div.col-main', h('section.sec', h('h2', 'Notes'), noteForm(r, drawNotes), notes),

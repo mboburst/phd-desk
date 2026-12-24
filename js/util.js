@@ -1,4 +1,5 @@
 // Small helpers shared by every view. No framework, no build step.
+import { mathSpan } from './tex.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -28,6 +29,8 @@ export function add(el, kids) {
 export const clear = el => { el.replaceChildren(); return el; };
 
 const ICONS = {
+  research: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c3 3 3.5 6 3.5 9S15 18 12 21c-3-3-3.5-6-3.5-9S9 6 12 3Z',
+  tex: 'M18 5H6l6 7-6 7h12M18 5v2M18 17v2',
   lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1ZM8 11V7a4 4 0 0 1 8 0v4',
   today: 'M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 15l2 2 4-4',
   plans: 'M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10',
@@ -68,7 +71,9 @@ export const debounce = (f, ms) => { let t; const g = (...a) => { clearTimeout(t
 export const words = t => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’\-–/.]*/gu) || []).length;
 export const strip = s => s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
 
-export const safeUrl = u => { try { const x = new URL(u); return ['http:', 'https:', 'zotero:', 'mailto:'].includes(x.protocol) ? x.href : null; } catch { return null; } };
+/** CEPII moved its database pages, so older plans point to addresses that no longer exist. */
+const moved = u => u.replace(/(cepii\.fr\/CEPII\/en\/bdd_modele\/)presentation\.asp/i, '$1bdd_modele_item.asp');
+export const safeUrl = u => { try { const x = new URL(moved(u)); return ['http:', 'https:', 'zotero:', 'mailto:'].includes(x.protocol) ? x.href : null; } catch { return null; } };
 
 /** Renders the plan text format: plain text with [label](url) links. */
 export function inline(text) {
@@ -91,6 +96,8 @@ export function sanitize(html) {
   const walk = (from, to) => {
     for (const n of from.childNodes) {
       if (n.nodeType === 3) { to.append(n.data); continue; }
+      const own = n.nodeType === 1 && n.matches('span.math[data-tex]'), web = !own && n.nodeType === 1 && n.matches('.katex, math') && n.querySelector('annotation[encoding="application/x-tex"]');
+      if (own || web) { to.append(mathSpan(own ? n.dataset.tex : web.textContent, own ? n.dataset.display : n.closest('.katex-display, [display=block]'), n.dataset?.num)); continue; }
       if (n.nodeType !== 1 || ['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'SVG', 'MATH', 'HEAD', 'TITLE'].includes(n.tagName.toUpperCase())) continue;
       const tag = n.tagName === 'DIV' ? 'P' : n.tagName;
       const isCite = n.tagName === 'SPAN' && n.classList.contains('cite');

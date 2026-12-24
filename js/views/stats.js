@@ -2,11 +2,8 @@ import { h, add, today, addDays, weekday, fmt, mins, plural, toDate } from '../u
 import { all, settings } from '../store.js';
 import { active, status, activity, streak, color, wordsOn } from '../plans.js';
 import { CATS } from '../check.js';
+import { s, hover, hideTip, table } from '../chart.js';
 
-const NS = 'http://www.w3.org/2000/svg';
-const s = (t, a, ...k) => { const e = document.createElementNS(NS, t); for (const [x, v] of Object.entries(a || {})) if (v != null) e.setAttribute(x, v); e.append(...k); return e; };
-let tip; const showTip = (e, text) => { tip ||= document.body.appendChild(h('div.tip')); tip.textContent = text; tip.hidden = false; const b = e.target.getBoundingClientRect(); tip.style.left = Math.min(innerWidth - 190, Math.max(8, b.left + b.width / 2 - 90)) + 'px'; tip.style.top = (b.top > 60 ? b.top - tip.offsetHeight - 6 : b.bottom + 6) + 'px'; }, hideTip = () => { if (tip) tip.hidden = true; };
-const hover = (el, text) => { el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', text); for (const ev of ['pointerenter', 'focus']) el.addEventListener(ev, e => showTip(e, text)); for (const ev of ['pointerleave', 'blur']) el.addEventListener(ev, hideTip); return el; };
 const nice = m => { if (m <= 4) return 4; const p = 10 ** Math.floor(Math.log10(m)); return [1, 2, 4, 5, 10].map(k => k * p).find(v => v >= m); };
 
 /** Columns over time with one optional target line. rows: [{x label, v, tip}] */
@@ -17,8 +14,6 @@ function columns(rows, { target, unit = '', W = 640 } = {}) {
   if (target) g.append(s('line', { x1: L, x2: W, y1: y(target), y2: y(target), class: 'target' }), s('text', { x: W, y: y(target) - 5, 'text-anchor': 'end' }, `Goal ${target}${unit}`));
   return g;
 }
-const table = (head, rows) => h('details.tbl', h('summary', 'Show as table'), h('div.scroll', h('table', h('thead', h('tr', head.map(x => h('th', x)))), h('tbody', rows.map(r => h('tr', r.map(x => h('td', String(x)))))))));
-
 export default function (root) {
   const act = activity(), t = today(), S = settings(), mon = addDays(t, 1 - weekday(t)), sum = (from, n, k) => Array.from({ length: n }, (_, i) => act.get(addDays(from, i))?.[k] || 0).reduce((a, b) => a + b, 0);
   const wkMin = sum(mon, 7, 'min'), wkWords = sum(mon, 7, 'words'), lastMin = sum(addDays(mon, -7), weekday(t), 'min'), read = all('refs').filter(r => r.status === 'read').length, notes = all('notes').length;
