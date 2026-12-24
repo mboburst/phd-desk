@@ -7,9 +7,14 @@ async function json(url) {
   const j = await r.json(); cache.set(url, j); return j;
 }
 const EU = 'https://ec.europa.eu/eurostat/api/comext/dissemination/statistics/1.0/data/DS-045409?format=JSON&freq=A';
-/** EU trade by HS code. Returns {rows: [{code, label, year, imp, exp, impQ, expQ}], updated}; quantities in tonnes. */
-export async function comext(reporter, partner, codes, from, to) {
-  const q = [`reporter=${reporter}`, `partner=${partner}`, ...codes.map(c => 'product=' + c), 'indicators=VALUE_IN_EUROS', 'indicators=QUANTITY_IN_100KG']; for (let y = from; y <= to; y++) q.push('time=' + y);
+/** EU trade by HS code. Returns {rows: [{code, label, year, imp, exp, impQ, expQ}], missing, updated}; quantities in tonnes. Long lists go out in parts. */
+export async function comext(reporter, partner, codes, years) {
+  const parts = []; for (let i = 0; i < codes.length; i += 25) parts.push(codes.slice(i, i + 25)); const res = [];
+  for (let i = 0; i < parts.length; i += 3) res.push(...await Promise.all(parts.slice(i, i + 3).map(c => comextPart(reporter, partner, c, years)))); const got = new Set(res.flatMap(r => r.rows.map(x => x.code)));
+  return { rows: res.flatMap(r => r.rows), missing: codes.filter(c => !got.has(c)), updated: res[0]?.updated || '' };
+}
+async function comextPart(reporter, partner, codes, years) {
+  const q = [`reporter=${reporter}`, `partner=${partner}`, ...codes.map(c => 'product=' + c), 'indicators=VALUE_IN_EUROS', 'indicators=QUANTITY_IN_100KG', ...years.map(y => 'time=' + y)];
   const j = await json(`${EU}&${q.join('&')}`), at = {}, idx = k => j.dimension[k]?.category.index || {}, pos = Object.fromEntries(j.id.map((k, i) => [k, i])), step = j.size.map((_, i) => j.size.slice(i + 1).reduce((a, b) => a * b, 1));
   const val = o => { let n = 0; for (const [k, c] of Object.entries(o)) { const i = idx(k)[c]; if (i == null) return null; n += i * step[pos[k]]; } return j.value[n] ?? null; }, rows = [];
   for (const code of Object.keys(idx('product'))) for (const year of Object.keys(idx('time'))) { const g = (flow, indicators) => val({ product: code, time: year, flow, indicators }), t = v => v == null ? null : v / 10; rows.push({ code, label: j.dimension.product.category.label[code], year: +year, imp: g('1', 'VALUE_IN_EUROS'), exp: g('2', 'VALUE_IN_EUROS'), impQ: t(g('1', 'QUANTITY_IN_100KG')), expQ: t(g('2', 'QUANTITY_IN_100KG')) }); }

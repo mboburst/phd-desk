@@ -10,7 +10,7 @@ One place for study plans, reading notes and academic writing. It runs entirely 
 - **Plans:** drop in a Word or PDF plan with "Day 1, Day 2 …" (headings, boxes or a table) and it becomes a daily schedule. Or build a weekly routine. Change the start date at any time, or put plans on hold and let the later days follow. Reminders export to any calendar.
 - **Library:** your Zotero sources with notes, quotes, a PDF reader and a literature matrix. Each source shows where you cite it.
 - **Writing:** an editor with Zotero citations (type `@`), an automatic APA reference list, style and grammar suggestions, and a notebook of your corrections. Formulas are written in LaTeX. Drafts export to Word with live Zotero fields and native equations, or as a LaTeX project with a `.bib` file for Overleaf.
-- **Research:** tools for work on agricultural trade and CGE models. EU trade from Eurostat and World Bank indicators live in the page; about 90 data sources; a SAM workshop (check, RAS/GRAS balancing, multipliers, GAMS export); the 1-2-3 model with a matching GAMS file; CES and CET calibration; trade indicators; paper search with legal ways to a free copy; milestones, a log of model runs and a data log.
+- **Research:** tools for work on agricultural trade and CGE models. EU trade from Eurostat (several products, your own HS groups, single years or averages of periods) and World Bank indicators live in the page; about 90 data sources; a SAM workshop (check, RAS/GRAS balancing, multipliers, GAMS export); the 1-2-3 model with a matching GAMS file; CES and CET calibration; trade indicators; paper search with legal ways to a free copy; milestones, a log of model runs and a data log.
 - **Progress:** streak, study time, words written, plan status and the mistakes you correct most.
 
 ## Your data stays yours
@@ -65,6 +65,7 @@ Plain JavaScript modules without a framework.
 | `js/check.js` | Writing suggestions |
 | `js/docxout.js`, `js/latex.js`, `js/tex.js` | Export to Word and LaTeX, formulas |
 | `js/cge.js` | SAM balancing, multipliers, 1-2-3 model, CES/CET, trade indicators |
+| `js/hs.js` | HS codes, product groups, periods |
 | `js/live.js`, `js/sources.js` | Live statistics and paper search, list of data sources |
 | `js/sync.js` | Sync through GitHub |
 | `js/views/` | One file per page |

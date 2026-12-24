@@ -3,7 +3,7 @@ export const COMEXT_PARTNERS = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AZ BA 
 // [title, address, what it is good for, access]
 export const SOURCES = {
   'Trade flows': [
-    ['UN Comtrade', 'https://comtradeplus.un.org/', 'Reported trade of almost all countries by HS product. The starting point for bilateral agri-food trade.', 'Free, account for larger downloads'],
+    ['UN Comtrade', 'https://comtrade.un.org/', 'Reported trade of almost all countries by HS product. The starting point for bilateral agri-food trade.', 'Free, account for larger downloads'],
     ['BACI (CEPII)', 'https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37', 'Comtrade with importer and exporter reports reconciled, HS 6-digit. The usual choice for gravity models.', 'Free'],
     ['WITS (World Bank)', 'https://wits.worldbank.org/', 'Trade, tariffs and non-tariff measures in one query tool, with a tariff-cut simulator (SMART).', 'Free account'],
     ['Trade Map (ITC)', 'https://www.trademap.org/', 'Quick market pictures: who buys what from whom, growth and market shares.', 'Free account in many countries'],
