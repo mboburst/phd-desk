@@ -1,0 +1,11 @@
+# Never commit personal data: plans, notes, drafts, backups
+/private/
+*.json
+*.docx
+*.doc
+*.pdf
+*.xlsx
+*.ics
+.DS_Store
+Thumbs.db
+/.claude/
